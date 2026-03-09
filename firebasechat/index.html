@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BESS Strategic Objectives Dashboard</title>
+    
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0f172a">
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-database-compat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+        :root {
+            --bg-color: #0f172a; --card-bg: #1e293b; --text-main: #e2e8f0; --text-title: #f8fafc;
+            --text-muted: #94a3b8; --border: #334155; --input-bg: rgba(59, 130, 246, 0.05);
+            --header-bg: #0b1120; --accent-blue: #3b82f6; --accent-green: #10b981;
+            --accent-orange: #f59e0b; --accent-danger: #ef4444;
+        }
+
+        [data-theme="light"] {
+            --bg-color: #f8fafc; --card-bg: #ffffff; --text-main: #334155; --text-title: #0f172a;
+            --text-muted: #64748b; --border: #e2e8f0; --input-bg: #f1f5f9; --header-bg: #ffffff;
+        }
+
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg-color); }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+        body { font-family: 'Inter', sans-serif; background-color: var(--bg-color); color: var(--text-main); margin: 0; padding: 0; overflow-x: hidden; letter-spacing: 0.01em; line-height: 1.5; transition: all 0.3s ease; }
+
+        /* 🔒 LOGIN SCREEN STYLES */
+        .login-overlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: var(--bg-color); z-index: 99999; display: flex; align-items: center; justify-content: center; flex-direction: column; }
+        .login-box { background: var(--card-bg); padding: 3rem; border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 20px 40px rgba(0,0,0,0.4); text-align: center; width: 90%; max-width: 400px; }
+        .login-logo { width: 80px; margin-bottom: 20px; }
+        .login-title { font-size: 1.5rem; font-weight: 700; color: var(--text-title); margin-bottom: 5px; margin-top: 0; }
+        .login-subtitle { color: var(--text-muted); font-size: 0.85rem; margin-bottom: 25px; }
+        .login-input { width: 100%; box-sizing: border-box; background: var(--input-bg); color: var(--text-title); border: 1px solid var(--border); padding: 12px; border-radius: 8px; margin-bottom: 15px; font-family: inherit; font-size: 1rem; outline: none; }
+        .login-input:focus { border-color: var(--accent-blue); }
+        .login-btn { width: 100%; background: var(--accent-blue); color: #fff; border: none; padding: 12px; border-radius: 8px; font-weight: 700; font-size: 1rem; cursor: pointer; transition: background 0.2s; }
+        .login-btn:hover { background: #2563eb; }
+
+        /* MAIN APP STYLES (Hidden initially via JS) */
+        #app-content { display: none; }
+
+        header { background: var(--header-bg); padding: 1.5rem 2rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
+        .header-left h1 { margin: 0; font-size: 1.6rem; font-weight: 700; color: var(--text-title); letter-spacing: -0.02em; }
+        .header-left p { margin: 5px 0 0 0; font-size: 0.85rem; color: var(--text-muted); }
+        .header-right { display: flex; align-items: center; gap: 20px; }
+        
+        .theme-toggle { background: var(--card-bg); border: 1px solid var(--border); color: var(--text-title); padding: 8px; border-radius: 50%; cursor: pointer; transition: all 0.2s; }
+        .theme-toggle:hover { border-color: var(--accent-blue); transform: scale(1.1); }
+        .system-status { font-size: 0.75rem; color: var(--accent-green); font-weight: 700; background: rgba(16, 185, 129, 0.1); padding: 6px 12px; border-radius: 20px; border: 1px solid var(--accent-green);}
+        
+        .network-status { font-size: 0.7rem; color: var(--text-muted); margin-top: 6px; display: block; text-align: right;}
+        .network-status.offline { color: var(--accent-orange); font-weight: bold; }
+
+        .container { padding: 2rem; max-width: 1600px; margin: 0 auto; min-height: 80vh; padding-bottom: 100px; }
+
+        #toast-container { position: fixed; bottom: 30px; right: 30px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
+        .toast { background: var(--card-bg); color: var(--text-title); padding: 12px 20px; border-radius: 8px; border-left: 4px solid var(--accent-blue); box-shadow: 0 10px 25px rgba(0,0,0,0.2); font-weight: 600; font-size: 0.9rem; animation: slideIn 0.3s forwards, fadeOut 0.3s forwards 3s; border: 1px solid var(--border); border-left-width: 4px; }
+        .toast.success { border-left-color: var(--accent-green); }
+        @keyframes slideIn { to { transform: translateX(0); opacity: 1; } from { transform: translateX(100%); opacity: 0; } }
+        @keyframes fadeOut { to { opacity: 0; transform: translateY(20px); } }
+
+        .global-progress { background: var(--input-bg); border: 1px solid var(--accent-blue); padding: 1.5rem; border-radius: 10px; margin-bottom: 2rem; transition: transform 0.3s; }
+        .global-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 600; font-size: 1.1rem; color: var(--text-title); }
+        .global-val { color: var(--accent-blue); font-size: 1.5rem; font-weight: 700; }
+        .global-track { height: 12px; background: var(--border); border-radius: 6px; overflow: hidden; }
+        .global-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #3b82f6, #10b981); transition: width 0.5s ease-out; }
+
+        .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 15px; }
+        .view-segment { display: flex; background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 4px; gap: 4px; }
+        .view-btn { background: transparent; color: var(--text-muted); border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; font-size: 0.9rem; cursor: pointer; transition: all 0.2s; font-family: inherit; }
+        .view-btn.active { background: var(--card-bg); color: var(--accent-blue); box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+        
+        .filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .filters button { background: var(--card-bg); color: var(--text-muted); border: 1px solid var(--border); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 0.85rem; transition: all 0.2s; }
+        .filters button.active { background: rgba(59, 130, 246, 0.15); color: var(--accent-blue); border-color: var(--accent-blue); }
+        .lead-filter-select { background: var(--card-bg); color: var(--text-title); border: 1px solid var(--border); padding: 6px 10px; border-radius: 6px; outline: none; font-size: 0.85rem; font-weight: 500;}
+
+        .export-btn { background: var(--accent-green); color: #000; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 700; cursor: pointer; transition: transform 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; font-family: inherit; font-size: 0.85rem;}
+        
+        .grid-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 1.5rem; }
+        .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; display: flex; flex-direction: column; transition: transform 0.3s; position: relative;}
+        .card.hidden { display: none !important; }
+        
+        .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.2rem; gap: 10px; }
+        .card-header h3 { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--text-title); max-width: 75%; }
+        .status-badge { padding: 4px 8px; border-radius: 6px; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
+
+        .kpi-box { background: var(--input-bg); padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem; border-left: 3px solid var(--accent-blue); display: flex; justify-content: space-between; align-items: center; }
+        .kpi-text { flex: 1; min-width: 0; }
+        .kpi-label { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em; color: var(--text-muted); text-transform: uppercase; margin-bottom: 4px; }
+        .kpi-target { font-size: 0.85rem; font-weight: 600; color: var(--text-title); white-space: normal; word-wrap: break-word;}
+        .sparkline-container { width: 80px; height: 35px; margin-left: 10px; flex-shrink: 0; }
+
+        .avatar-group { display: flex; align-items: center; gap: 8px; }
+        .avatar { width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; box-shadow: 0 2px 4px rgba(0,0,0,0.2); flex-shrink: 0;}
+        .avatar.green { background: linear-gradient(135deg, #10b981, #059669); }
+        .avatar.orange { background: linear-gradient(135deg, #f59e0b, #ea580c); }
+
+        .progress-module { padding: 1rem; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 1rem; }
+        .progress-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; font-size: 0.9rem; color: var(--text-muted); font-weight: 500;}
+        .progress-input { width: 50px; background: var(--input-bg); border: 1px solid var(--accent-blue); color: var(--text-title); padding: 6px 8px; border-radius: 6px; font-size: 1rem; font-weight: 700; text-align: right; outline: none; transition: border-color 0.3s; }
+        .progress-input:focus { background: var(--card-bg); border-color: var(--accent-green); }
+        .progress-track { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; width: 0%; background: var(--accent-blue); border-radius: 4px; transition: width 0.4s; }
+
+        .card-footer { margin-top: auto; padding-top: 1rem; border-top: 1px dashed var(--border); font-size: 0.8rem; display: flex; flex-direction: column; gap: 10px; }
+        .footer-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        .deadline { color: var(--text-muted); font-weight: 600; }
+        .notes-toggle { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.75rem; text-align: left; padding: 0; font-weight: 600; transition: color 0.2s; font-family: inherit;}
+        .notes-section { display: none; margin-top: 5px; }
+        .notes-section.open { display: block; }
+        .notes-textarea { width: 100%; box-sizing: border-box; background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-size: 0.8rem; resize: vertical; min-height: 60px; outline: none; font-family: inherit;}
+        
+        .kanban-layout { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; display: none; align-items: start; }
+        .kanban-col { background: var(--input-bg); border-radius: 10px; padding: 1rem; border: 1px dashed var(--border); display: flex; flex-direction: column; gap: 1rem; }
+        .kanban-col h3 { text-align: center; font-size: 1rem; font-weight: 600; color: var(--text-title); margin: 0 0 10px 0; padding-bottom: 10px; border-bottom: 2px solid var(--border); }
+        .k-card { background: var(--card-bg); padding: 1.2rem; border-radius: 8px; border: 1px solid var(--border); border-left: 4px solid var(--accent-blue); box-shadow: 0 4px 6px rgba(0,0,0,0.05); transition: transform 0.2s; }
+        .k-card.hidden { display: none !important; }
+        .k-title { font-size: 0.9rem; font-weight: 600; margin-bottom: 15px; color: var(--text-title); line-height: 1.4; }
+        .k-footer { display: flex; justify-content: space-between; align-items: center; }
+        .k-val { font-weight: 700; color: var(--accent-blue); font-size: 1.1rem; }
+
+        .activity-layout { display: none; max-width: 800px; margin: 0 auto; background: var(--card-bg); border-radius: 12px; border: 1px solid var(--border); padding: 2rem; }
+        .activity-feed { display: flex; flex-direction: column; gap: 15px; max-height: 600px; overflow-y: auto; padding-right: 10px;}
+        .log-item { display: flex; gap: 15px; padding-bottom: 15px; border-bottom: 1px dashed var(--border); align-items: center;}
+        .log-time { font-size: 0.75rem; color: var(--text-muted); min-width: 70px;}
+        .log-text { font-size: 0.9rem; color: var(--text-main); }
+        .log-text strong { color: var(--accent-blue); }
+
+        .empty-state { text-align: center; padding: 4rem; background: var(--input-bg); border: 1px dashed var(--border); border-radius: 10px; color: var(--text-muted); display: none; grid-column: 1 / -1; }
+        .empty-state.visible { display: block; }
+
+        .chat-widget { position: fixed; bottom: 20px; left: 20px; z-index: 9999; display: flex; flex-direction: column; align-items: flex-start; }
+        .chat-toggle { background: var(--accent-blue); color: #fff; border: none; width: 60px; height: 60px; border-radius: 50%; font-size: 1.5rem; cursor: pointer; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4); display: flex; align-items: center; justify-content: center; }
+        .chat-panel { display: none; width: 350px; max-width: 90vw; height: 450px; background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); flex-direction: column; margin-bottom: 15px; overflow: hidden; }
+        .chat-panel.open { display: flex; }
+        .chat-header { background: var(--accent-blue); color: #fff; padding: 12px 15px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+        .close-chat { background: none; border: none; color: #fff; font-size: 1.2rem; cursor: pointer; }
+        .chat-messages { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--bg-color); }
+        .message { background: var(--input-bg); padding: 10px; border-radius: 8px; font-size: 0.85rem; border: 1px solid var(--border); }
+        .message.mine { background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.3); align-self: flex-end; }
+        .msg-sender { font-weight: 700; color: var(--accent-blue); margin-bottom: 3px; font-size: 0.75rem; }
+        .chat-input-area { padding: 10px; background: var(--card-bg); border-top: 1px solid var(--border); display: flex; gap: 10px; }
+        .chat-input { flex: 1; background: var(--input-bg); color: var(--text-title); border: 1px solid var(--border); padding: 8px 12px; border-radius: 20px; outline: none; }
+        .chat-send { background: var(--accent-green); color: #000; border: none; padding: 8px 15px; border-radius: 20px; font-weight: 700; cursor: pointer; }
+        .msg-actions { display: none; gap: 8px; margin-top: 5px; justify-content: flex-end; }
+        .message.mine:hover .msg-actions { display: flex; }
+        .chat-btn { background: none; border: none; font-size: 0.7rem; cursor: pointer; color: var(--text-muted); padding: 0; font-weight: 600;}
+
+        @media (max-width: 768px) {
+            .container { padding: 1rem; }
+            header { flex-direction: column; align-items: flex-start; gap: 12px; padding: 1rem; }
+            .header-right { width: 100%; justify-content: space-between; }
+            .sync-tracker { text-align: left; }
+            .toolbar { flex-direction: column; align-items: stretch; gap: 15px; }
+            .view-segment { width: auto; display: grid; grid-template-columns: repeat(4, 1fr); }
+            .view-btn { padding: 8px 5px; font-size: 0.75rem; text-align: center; }
+            .filters { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+            .filters button { padding: 8px 2px; font-size: 0.75rem; width: 100%; }
+            .lead-filter-select { grid-column: 1 / -1; width: 100%; margin-left: 0; margin-top: 5px; }
+            .toolbar-actions { width: 100%; flex-direction: column; gap: 10px; }
+            .export-btn { width: 100%; padding: 12px; font-size: 0.95rem; }
+            .kanban-layout { grid-template-columns: 1fr; }
+            .chat-panel { width: 90vw; height: 60vh; }
+            .chat-widget { bottom: 10px; left: 10px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="toast-container"></div>
+
+    <div class="login-overlay" id="login-overlay">
+        <div class="login-box">
+            <h1 class="login-title">BESS Command</h1>
+            <p class="login-subtitle">Kiira Motors Corporation • Secure Portal</p>
+            <input type="text" id="login-name" class="login-input" placeholder="Your Name / Job Title" autocomplete="off">
+            <input type="password" id="login-pwd" class="login-input" placeholder="Division Password" autocomplete="off" onkeypress="if(event.key === 'Enter') attemptLogin()">
+            <button class="login-btn" onclick="attemptLogin()">Access Dashboard</button>
+        </div>
+    </div>
+
+    <div id="app-content">
+        <div class="chat-widget">
+            <div class="chat-panel" id="chat-panel">
+                <div class="chat-header">
+                    <span>💬 Team Comms</span>
+                    <button class="close-chat" onclick="toggleChat()">✖</button>
+                </div>
+                <div class="chat-messages" id="chat-messages"></div>
+                <div class="chat-input-area">
+                    <input type="text" class="chat-input" id="chat-input" placeholder="Type a message..." onkeypress="handleChatEnter(event)">
+                    <button class="chat-send" onclick="sendChatMessage()">Send</button>
+                </div>
+            </div>
+            <button class="chat-toggle" onclick="toggleChat()">💬</button>
+        </div>
+
+        <header>
+            <div class="header-left">
+                <div>
+                    <h1>BESS DIVISION COMMAND</h1>
+                    <p>Interactive KPIs & Objectives Tracker | REF: KMC.DEPT.DIV.FM2011</p>
+                </div>
+            </div>
+            <div class="header-right">
+                <button class="theme-toggle" onclick="toggleTheme()" id="theme-btn" title="Toggle Theme">🌙</button>
+                <div style="text-align: right;">
+                    <div class="system-status">● SYSTEM ONLINE</div>
+                    <div class="network-status" id="network-status">Real-time Sync Active</div>
+                </div>
+            </div>
+        </header>
+
+        <div class="container">
+            <div class="global-progress">
+                <div class="global-header">
+                    <span>Overall Division Readiness</span>
+                    <span class="global-val" id="global-val">0%</span>
+                </div>
+                <div class="global-track">
+                    <div class="global-fill" id="global-bar"></div>
+                </div>
+            </div>
+
+            <div class="toolbar">
+                <div class="view-segment">
+                    <button class="view-btn active" id="btn-grid" onclick="switchView('grid')">🗂️ Grid</button>
+                    <button class="view-btn" id="btn-kanban" onclick="switchView('kanban')">📋 Kanban</button>
+                    <button class="view-btn" id="btn-analytics" onclick="switchView('analytics')">📊 Analytics</button>
+                    <button class="view-btn" id="btn-activity" onclick="switchView('activity')">📜 Activity</button>
+                </div>
+
+                <div class="filters">
+                    <button class="active" onclick="filterCards('All', this)">All</button>
+                    <button onclick="filterCards('Not Started', this)">Not Started</button>
+                    <button onclick="filterCards('In Progress', this)">In Progress</button>
+                    <button onclick="filterCards('Completed', this)">Completed</button>
+                    
+                    <select id="lead-filter" class="lead-filter-select" onchange="applyFilters()">
+                        <option value="All">👤 All Team Leads</option>
+                        <option value="BESS Manager">BESS Manager</option>
+                        <option value="Cell Design Lead">Cell Design Lead</option>
+                        <option value="Pack Integration Lead">Pack Integration Lead</option>
+                        <option value="Lifecycle Engineer">Lifecycle Engineer</option>
+                        <option value="Field Service Manager">Field Service Manager</option>
+                        <option value="Sustainability Lead">Sustainability Lead</option>
+                        <option value="Compliance Officer">Compliance Officer</option>
+                        <option value="Test Eng. Manager">Test Eng. Manager</option>
+                        <option value="Lab Manager">Lab Manager</option>
+                        <option value="QA Lead">QA Lead</option>
+                    </select>
+                </div>
+                
+                <div class="toolbar-actions">
+                    <button class="export-btn" onclick="exportCSV()" style="background: var(--card-bg); color: var(--text-title); border: 1px solid var(--border);">📥 CSV</button>
+                    <button class="export-btn btn-green" onclick="exportPDF()">🖨️ PDF Report</button>
+                </div>
+            </div>
+            
+            <div class="grid-layout" id="view-grid">
+                <div id="empty-state-grid" class="empty-state">No objectives match your filters.</div>
+            </div>
+
+            <div class="kanban-layout" id="view-kanban">
+                <div class="kanban-col" id="col-Not-Started"><h3>Not Started</h3><div class="k-cards"></div></div>
+                <div class="kanban-col" id="col-In-Progress"><h3>In Progress</h3><div class="k-cards"></div></div>
+                <div class="kanban-col" id="col-Completed"><h3>Completed</h3><div class="k-cards"></div></div>
+            </div>
+
+            <div class="grid-layout" id="view-analytics" style="display: none;">
+                <div id="empty-state-analytics" class="empty-state">No charts match your filters.</div>
+            </div>
+
+            <div class="activity-layout" id="view-activity">
+                <h2 style="margin-top:0; color:var(--text-title); border-bottom: 2px solid var(--border); padding-bottom: 10px;">System Audit Trail</h2>
+                <div class="activity-feed" id="activity-feed"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================
+        // PWA SERVICE WORKER REGISTRATION
+        // =========================================================
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW failed', err));
+            });
+        }
+
+        window.addEventListener('offline', () => {
+            const el = document.getElementById('network-status'); el.innerText = "⚠️ OFFLINE MODE (Cached Data)"; el.classList.add('offline');
+        });
+        window.addEventListener('online', () => {
+            const el = document.getElementById('network-status'); el.innerText = "Real-time Sync Active"; el.classList.remove('offline');
+        });
+
+        // =========================================================
+        // 🚨 FIREBASE CONFIGURATION 🚨
+        // =========================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyCQGBiHPG0kbRawNhWBpf9Y7aoJmYFUZeo",
+            authDomain: "bess-dashboard-c141f.firebaseapp.com",
+            databaseURL: "https://bess-dashboard-c141f-default-rtdb.firebaseio.com",
+            projectId: "bess-dashboard-c141f",
+            storageBucket: "bess-dashboard-c141f.firebasestorage.app",
+            messagingSenderId: "1050034867742",
+            appId: "1:1050034867742:web:de60e55263a99e3a6be80f"
+        };
+        
+        let chatDb = null; let objDb = null; let activityDb = null;
+        
+        // =========================================================
+        // 🔒 SECURITY & LOGIN LOGIC
+        // =========================================================
+        const SECURE_PASSWORD = "BESS@2026";
+        let myUserName = localStorage.getItem("bessUsername");
+        let isAuthenticated = localStorage.getItem("bessAuth") === "true";
+
+        window.onload = () => {
+            if (isAuthenticated && myUserName) {
+                grantAccess();
+            } else {
+                document.getElementById('login-overlay').style.display = 'flex';
+            }
+        };
+
+        function attemptLogin() {
+            const name = document.getElementById('login-name').value.trim();
+            const pwd = document.getElementById('login-pwd').value.trim();
+
+            if (!name) { showToast("❌ Please enter your name.", "error"); return; }
+            if (pwd !== SECURE_PASSWORD) { showToast("❌ Incorrect Password.", "error"); return; }
+
+            localStorage.setItem("bessUsername", name);
+            localStorage.setItem("bessAuth", "true");
+            myUserName = name;
+            isAuthenticated = true;
+
+            grantAccess();
+            showToast(`👋 Welcome, ${name}!`, "success");
+        }
+
+        function grantAccess() {
+            document.getElementById('login-overlay').style.display = 'none';
+            document.getElementById('app-content').style.display = 'block';
+            
+            if(firebaseConfig.apiKey !== "YOUR_API_KEY") {
+                firebase.initializeApp(firebaseConfig);
+                chatDb = firebase.database().ref("bess_chat");
+                objDb = firebase.database().ref("bess_objectives");
+                activityDb = firebase.database().ref("bess_activity");
+            } else {
+                console.error("Firebase not configured. Please add keys.");
+            }
+
+            initializeAppUI();
+        }
+
+        function logActivity(actionDesc) {
+            if (!activityDb || !myUserName) return;
+            activityDb.push({
+                user: myUserName,
+                action: actionDesc,
+                timestamp: Date.now()
+            });
+        }
+
+        // =========================================================
+        // MAIN APP INITIALIZATION
+        // =========================================================
+        const objectivesData = [
+            { id: 1, title: "Establish robust and traceable battery system requirements", kpiLabel: "Reqs & Traceability", kpiTarget: "Target: 100% active projects", lead: "BESS Manager", deadline: "2029-12-31" },
+            { id: 2, title: "Qualify battery cell technologies against safety & thermal reqs", kpiLabel: "Qualified Cells", kpiTarget: "Target: 100% prior to pack", lead: "Cell Design Lead", deadline: "2029-12-31" },
+            { id: 3, title: "Release pack designs after validation & safety assessment", kpiLabel: "Compliant Releases", kpiTarget: "Target: 100% compliant", lead: "Pack Integration Lead", deadline: "2027-12-31" },
+            { id: 4, title: "Monitor performance trends and degradation indicators", kpiLabel: "Field Summaries", kpiTarget: "Target: 100% fleet monitored", lead: "Lifecycle Engineer", deadline: "Ongoing" },
+            { id: 5, title: "Collect field feedback (Service & Warranty Claims)", kpiLabel: "Controlled Records", kpiTarget: "Target: 100% cases logged", lead: "Field Service Manager", deadline: "2027-06-30" },
+            { id: 6, title: "Define criteria for assessing reuse pathways", kpiLabel: "Second-Life Assesments", kpiTarget: "Target: Safety thresholds met", lead: "Sustainability Lead", deadline: "2028-12-31" },
+            { id: 7, title: "Plan EOL handling & recycling compliance", kpiLabel: "Custody Chain", kpiTarget: "Target: 0 Violations", lead: "Compliance Officer", deadline: "2027-12-31" },
+            { id: 8, title: "Feed lifecycle lessons into design improvements", kpiLabel: "Change Management", kpiTarget: "Target: 100% integration", lead: "BESS Manager", deadline: "2029-12-31" },
+            { id: 9, title: "Plan test coverage & traceability to requirements", kpiLabel: "Test Procedures", kpiTarget: "Target: 100% specs linked", lead: "Test Eng. Manager", deadline: "2026-09-30" },
+            { id: 10, title: "Confirm test equipment readiness & calibration", kpiLabel: "Calibration Status", kpiTarget: "Target: 100% tools calibrated", lead: "Lab Manager", deadline: "2026-10-31" },
+            { id: 11, title: "Perform tests & manage failure disposition", kpiLabel: "Nonconformance", kpiTarget: "Target: 100% tracking", lead: "QA Lead", deadline: "2027-12-31" }
+        ];
+
+        let verifiedData = {}; 
+        let currentView = 'grid';
+        let objectiveCharts = {};
+        let sparklineCharts = {};
+        let currentStatusFilter = 'All';
+
+        if (localStorage.getItem('theme') === 'light') { document.documentElement.setAttribute('data-theme', 'light'); document.getElementById('theme-btn').innerText = '☀️'; }
+        function toggleTheme() {
+            if (document.documentElement.getAttribute('data-theme') === 'light') { document.documentElement.removeAttribute('data-theme'); localStorage.setItem('theme', 'dark'); document.getElementById('theme-btn').innerText = '🌙'; } 
+            else { document.documentElement.setAttribute('data-theme', 'light'); localStorage.setItem('theme', 'light'); document.getElementById('theme-btn').innerText = '☀️'; }
+        }
+
+        function getInitials(name) { let parts = name.split(' '); return parts.length > 1 ? (parts[0][0] + parts[1][0]).toUpperCase() : name.substring(0, 2).toUpperCase(); }
+        function getAvatarColor(name) { if (name.includes("Manager")) return ""; if (name.includes("Lead")) return "green"; return "orange"; }
+        function getLast6Months() { const m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; let l = []; let d = new Date(); for (let i = 5; i >= 0; i--) { l.push(m[new Date(d.getFullYear(), d.getMonth() - i, 1).getMonth()]); } return l; }
+        function showToast(msg, type = 'info') { const c = document.getElementById('toast-container'); const t = document.createElement('div'); t.className = `toast ${type}`; t.innerText = msg; c.appendChild(t); setTimeout(() => { if(t.parentElement) t.remove(); }, 3500); }
+
+        function switchView(viewName) {
+            currentView = viewName;
+            document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`btn-${viewName}`).classList.add('active');
+
+            document.getElementById('view-grid').style.display = viewName === 'grid' ? 'grid' : 'none';
+            document.getElementById('view-kanban').style.display = viewName === 'kanban' ? 'grid' : 'none';
+            document.getElementById('view-analytics').style.display = viewName === 'analytics' ? 'grid' : 'none';
+            document.getElementById('view-activity').style.display = viewName === 'activity' ? 'block' : 'none';
+            applyFilters();
+        }
+
+        function initializeAppUI() {
+            const viewGrid = document.getElementById('view-grid');
+            const viewAnalytics = document.getElementById('view-analytics');
+            const emptyGrid = document.getElementById('empty-state-grid');
+            const emptyAnalytics = document.getElementById('empty-state-analytics');
+            const monthLabels = getLast6Months();
+
+            objectivesData.sort((a, b) => {
+                if (a.deadline === 'Ongoing') return 1;
+                if (b.deadline === 'Ongoing') return -1;
+                return new Date(a.deadline) - new Date(b.deadline);
+            });
+
+            let displayNum = 1; 
+            for (let obj of objectivesData) {
+                verifiedData[obj.id] = { current: 0, history: [0,0,0,0,0,0], note: "" };
+
+                const mCard = document.createElement('div');
+                mCard.className = 'card'; mCard.id = `card-${obj.id}`; mCard.setAttribute('data-status', 'Not Started'); mCard.setAttribute('data-lead', obj.lead);
+                
+                mCard.innerHTML = `
+                    <div class="card-header"><h3 id="title-${obj.id}">${displayNum}. ${obj.title}</h3><div class="status-badge" id="status-${obj.id}">Not Started</div></div>
+                    <div class="kpi-box"><div class="kpi-text"><div class="kpi-label">${obj.kpiLabel}</div><div class="kpi-target">${obj.kpiTarget}</div></div><div class="sparkline-container"><canvas id="spark-${obj.id}"></canvas></div></div>
+                    <div class="progress-module">
+                        <div class="progress-header"><label>Implementation Progress:</label><div class="input-group"><input type="number" class="progress-input" id="input-${obj.id}" value="0" min="0" max="100" onchange="updateProgress(${obj.id}, '${obj.title.replace(/'/g, "\\'")}')"><span>%</span></div></div>
+                        <div class="progress-track"><div class="progress-fill" id="bar-${obj.id}"></div></div>
+                    </div>
+                    <div class="card-footer">
+                        <div class="footer-top"><div class="avatar-group"><div class="avatar ${getAvatarColor(obj.lead)}" title="${obj.lead}">${getInitials(obj.lead)}</div><span><strong>${obj.lead}</strong></span></div><span class="deadline" id="deadline-${obj.id}">Due: ${obj.deadline}</span></div>
+                        <button class="notes-toggle" onclick="document.getElementById('notes-${obj.id}').classList.toggle('open');">▼ View/Edit Notes</button>
+                        <div class="notes-section" id="notes-${obj.id}"><textarea class="notes-textarea" id="textarea-${obj.id}" placeholder="Type updates here and hit Save..." onchange="updateNote(${obj.id})"></textarea></div>
+                    </div>
+                `;
+                viewGrid.insertBefore(mCard, emptyGrid);
+
+                const sCtx = document.getElementById(`spark-${obj.id}`).getContext('2d');
+                sparklineCharts[obj.id] = new Chart(sCtx, { type: 'line', data: { labels: [1,2,3,4,5,6], datasets: [{ data: [0,0,0,0,0,0], borderColor: '#3b82f6', borderWidth: 2, tension: 0.4, pointRadius: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: {display: false}, tooltip: {enabled: false} }, scales: { x: {display: false}, y: {display: false, min: 0, max: 100} } } });
+
+                const kCard = document.createElement('div');
+                kCard.className = 'k-card'; kCard.id = `k-card-${obj.id}`; kCard.setAttribute('data-status', 'Not Started'); kCard.setAttribute('data-lead', obj.lead);
+                kCard.innerHTML = `<div class="k-title">${displayNum}. ${obj.title}</div><div class="k-footer"><div class="avatar ${getAvatarColor(obj.lead)}" title="${obj.lead}">${getInitials(obj.lead)}</div><div class="k-val" id="kval-${obj.id}">0%</div></div>`;
+                document.getElementById('col-Not-Started').querySelector('.k-cards').appendChild(kCard);
+
+                const aCard = document.createElement('div');
+                aCard.className = 'card'; aCard.id = `chart-card-${obj.id}`; aCard.setAttribute('data-status', 'Not Started'); aCard.setAttribute('data-lead', obj.lead);
+                aCard.innerHTML = `<h3 style="margin-top:0; margin-bottom: 15px; font-size:1rem; color:var(--text-title);">${displayNum}. ${obj.title}</h3><canvas id="obj-chart-${obj.id}" height="150"></canvas>`;
+                viewAnalytics.insertBefore(aCard, emptyAnalytics);
+
+                const aCtx = document.getElementById(`obj-chart-${obj.id}`).getContext('2d');
+                objectiveCharts[obj.id] = new Chart(aCtx, { type: 'line', data: { labels: monthLabels, datasets: [ { label: 'Progress (%)', data: [0,0,0,0,0,0], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderWidth: 2, fill: true, tension: 0.3, pointBackgroundColor: '#0f172a', pointBorderColor: '#10b981' }, { label: 'Target', data: [100, 100, 100, 100, 100, 100], borderColor: 'rgba(148, 163, 184, 0.3)', borderWidth: 2, borderDash: [5, 5], fill: false, pointRadius: 0, hitRadius: 0 } ] }, options: { responsive: true, plugins: { legend: { display: false } }, interaction: { intersect: false, mode: 'index' }, scales: { x: { grid: { display: false }, ticks: { color: '#94a3b8' } }, y: { beginAtZero: true, max: 100, grid: { color: 'rgba(148, 163, 184, 0.1)' }, ticks: { color: '#94a3b8' } } } } });
+                displayNum++;
+            }
+
+            // START FIREBASE LISTENERS
+            if (objDb) {
+                objDb.on("value", snapshot => {
+                    const data = snapshot.val();
+                    if (!data) return;
+
+                    for(let id in data) {
+                        let live = data[id];
+                        verifiedData[id] = live;
+
+                        const inputEl = document.getElementById(`input-${id}`);
+                        if (inputEl && document.activeElement !== inputEl) { inputEl.value = live.current; }
+                        
+                        const taEl = document.getElementById(`textarea-${id}`);
+                        if (taEl && document.activeElement !== taEl) { taEl.value = live.note || ""; }
+
+                        if(objectiveCharts[id] && live.history) {
+                            objectiveCharts[id].data.datasets[0].data = live.history; objectiveCharts[id].update();
+                            sparklineCharts[id].data.datasets[0].data = live.history; sparklineCharts[id].update();
+                        }
+                        updateCardUI(id);
+                    }
+                });
+            }
+
+            if (activityDb) {
+                activityDb.orderByChild("timestamp").limitToLast(50).on("child_added", snap => {
+                    const log = snap.val();
+                    const feed = document.getElementById("activity-feed");
+                    const timeStr = new Date(log.timestamp).toLocaleString([], {month:'short', day:'numeric', hour: '2-digit', minute:'2-digit'});
+                    const div = document.createElement("div"); div.className = "log-item";
+                    div.innerHTML = `<div class="log-time">${timeStr}</div><div class="log-text"><strong>${log.user}</strong> ${log.action}</div>`;
+                    feed.insertBefore(div, feed.firstChild);
+                });
+            }
+
+            if (chatDb) {
+                chatDb.on("child_added", function(snapshot) {
+                    const msg = snapshot.val(); const msgId = snapshot.key; const msgArea = document.getElementById('chat-messages');
+                    const isMine = msg.sender === myUserName; const timeStr = new Date(msg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                    const div = document.createElement("div"); div.className = `message ${isMine ? 'mine' : ''}`; div.id = `msg-${msgId}`; 
+                    let actionButtons = '';
+                    if (isMine) {
+                        const safeText = msg.text.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                        actionButtons = `<div class="msg-actions"><button class="chat-btn" onclick="editMessage('${msgId}', '${safeText}')">Edit</button><button class="chat-btn del" onclick="deleteMessage('${msgId}')">Delete</button></div>`;
+                    }
+                    div.innerHTML = `<div class="msg-sender">${msg.sender} <span style="font-size:0.65rem; font-weight:normal; color:var(--text-muted)">${timeStr}</span> <span class="edited-tag" style="display: ${msg.edited ? 'inline' : 'none'};">(edited)</span></div><div class="msg-text">${msg.text}</div>${actionButtons}`;
+                    msgArea.appendChild(div); scrollToBottom();
+                });
+                chatDb.on("child_changed", function(snapshot) {
+                    const msg = snapshot.val(); const msgId = snapshot.key; const div = document.getElementById(`msg-${msgId}`);
+                    if (div) { div.querySelector('.msg-text').innerText = msg.text; div.querySelector('.edited-tag').style.display = 'inline';
+                        const editBtn = div.querySelector('.chat-btn'); if (editBtn) { const safeText = msg.text.replace(/'/g, "\\'").replace(/"/g, '&quot;'); editBtn.setAttribute("onclick", `editMessage('${msgId}', '${safeText}')`); }
+                    }
+                });
+                chatDb.on("child_removed", function(snapshot) { const div = document.getElementById(`msg-${snapshot.key}`); if (div) div.remove(); });
+            }
+        }
+
+        function updateProgress(id, title) {
+            if (!objDb) return;
+            let val = parseInt(document.getElementById(`input-${id}`).value);
+            if (isNaN(val) || val < 0) val = 0; if (val > 100) val = 100;
+            let hist = verifiedData[id].history || [0,0,0,0,0,0];
+            hist.shift(); hist.push(val); 
+            objDb.child(id).update({ current: val, history: hist });
+            logActivity(`updated progress on <strong>Obj ${id}</strong> to ${val}%.`);
+            showToast("✅ Progress Saved!", "success");
+        }
+
+        function updateNote(id) {
+            if (!objDb) return;
+            let noteTxt = document.getElementById(`textarea-${id}`).value;
+            objDb.child(id).update({ note: noteTxt });
+            logActivity(`updated the notes on <strong>Obj ${id}</strong>.`);
+            showToast("📝 Note Synced!", "success");
+        }
+
+        function updateCardUI(id) {
+            const val = parseInt(document.getElementById(`input-${id}`).value) || 0;
+            const bar = document.getElementById(`bar-${id}`); const badge = document.getElementById(`status-${id}`); const kVal = document.getElementById(`kval-${id}`);
+            const mCard = document.getElementById(`card-${id}`); const aCard = document.getElementById(`chart-card-${id}`); const kCard = document.getElementById(`k-card-${id}`);
+            
+            let statusText = val === 0 ? 'Not Started' : val === 100 ? 'Completed' : 'In Progress';
+            
+            bar.style.width = val + '%'; kVal.innerText = val + '%'; badge.innerText = statusText;
+            let color = val === 0 ? '#3b82f6' : val === 100 ? '#10b981' : '#3b82f6';
+            let bg = val === 0 ? '#334155' : val === 100 ? 'rgba(16, 185, 129, 0.2)' : 'rgba(59, 130, 246, 0.2)';
+            let txtColor = val === 0 ? '#94a3b8' : val === 100 ? '#10b981' : '#3b82f6';
+            
+            badge.style.background = bg; badge.style.color = txtColor; bar.style.backgroundColor = color;
+            mCard.setAttribute('data-status', statusText); aCard.setAttribute('data-status', statusText); kCard.setAttribute('data-status', statusText);
+            document.getElementById('col-' + statusText.replace(' ', '-')).querySelector('.k-cards').appendChild(kCard);
+            
+            updateGlobalProgress(); checkDeadlines(); applyFilters(); 
+        }
+
+        function updateGlobalProgress() {
+            let sum = 0;
+            for(let obj of objectivesData) sum += parseInt(document.getElementById(`input-${obj.id}`).value || 0);
+            let avg = Math.round(sum / objectivesData.length);
+            document.getElementById('global-bar').style.width = avg + '%';
+            document.getElementById('global-val').innerText = avg + '%';
+        }
+
+        function filterCards(filterType, btn) {
+            document.querySelectorAll('.filters button').forEach(b => b.classList.remove('active')); btn.classList.add('active');
+            currentStatusFilter = filterType; applyFilters();
+        }
+
+        function applyFilters() {
+            const leadFilt = document.getElementById('lead-filter').value;
+            let vMain = 0, vAnalyt = 0;
+            for(let obj of objectivesData) {
+                const stat = document.getElementById(`card-${obj.id}`).getAttribute('data-status');
+                const lead = document.getElementById(`card-${obj.id}`).getAttribute('data-lead');
+                const match = (currentStatusFilter === 'All' || stat === currentStatusFilter) && (leadFilt === 'All' || lead === leadFilt);
+                document.getElementById(`card-${obj.id}`).classList.toggle('hidden', !match);
+                document.getElementById(`chart-card-${obj.id}`).classList.toggle('hidden', !match);
+                document.getElementById(`k-card-${obj.id}`).classList.toggle('hidden', !match);
+                if(match) { vMain++; vAnalyt++; }
+            }
+            document.getElementById('empty-state-grid').classList.toggle('visible', vMain === 0 && currentView === 'grid');
+            document.getElementById('empty-state-analytics').classList.toggle('visible', vAnalyt === 0 && currentView === 'analytics');
+        }
+
+        function checkDeadlines() {
+            const today = new Date(); 
+            for(let obj of objectivesData) {
+                const el = document.getElementById(`deadline-${obj.id}`); const isDone = document.getElementById(`input-${obj.id}`).value == 100;
+                if(obj.deadline === 'Ongoing') { el.style.color = '#10b981'; continue; }
+                const diff = new Date(obj.deadline) - today;
+                if (isDone) { el.style.color = 'var(--text-muted)'; el.innerText = `Finished: ${obj.deadline}`; } 
+                else if (diff < 0) { el.style.color = 'var(--accent-danger)'; el.innerText = `⚠️ OVERDUE: ${obj.deadline}`; } 
+                else if (diff < 180*24*60*60*1000) { el.style.color = 'var(--accent-orange)'; el.innerText = `⏳ DUE SOON: ${obj.deadline}`; } 
+                else { el.style.color = 'var(--text-muted)'; el.innerText = `Due: ${obj.deadline}`; }
+            }
+        }
+
+        // =========================================================
+        // 📥 EXPORT LOGIC (CSV AND PDF)
+        // =========================================================
+        function exportCSV() {
+            let csv = "ID,Objective,KPI,Responsibility,Deadline,Status,Progress,Notes\n";
+            for(let obj of objectivesData) {
+                let id = obj.id;
+                let stat = document.getElementById(`status-${id}`).innerText;
+                let prog = document.getElementById(`input-${id}`).value;
+                let note = document.getElementById(`textarea-${id}`).value.replace(/,/g, ';').replace(/\n/g, ' ');
+                csv += `${id},${obj.title.replace(/,/g,'')},${obj.kpiLabel},${obj.lead},${obj.deadline},${stat},${prog}%,${note}\n`;
+            }
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+            link.download = "BESS_Report.csv";
+            link.click();
+        }
+
+        function exportPDF() {
+            showToast("📄 Generating PDF...", "info");
+            const el = currentView === 'kanban' ? document.getElementById('view-kanban') : (currentView === 'analytics' ? document.getElementById('view-analytics') : document.getElementById('view-grid'));
+            const chatWidget = document.querySelector('.chat-widget'); chatWidget.style.display = 'none';
+            
+            html2pdf().set({ margin: 0.3, filename: `BESS_${currentView}_${new Date().toLocaleDateString()}.pdf`, image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2, backgroundColor: document.documentElement.getAttribute('data-theme') === 'light' ? '#f8fafc' : '#0f172a' }, jsPDF: { unit: 'in', format: 'a3', orientation: 'landscape' }
+            }).from(el).save().then(() => { showToast("✅ PDF Downloaded!", "success"); chatWidget.style.display = 'flex'; });
+        }
+
+        // =========================================================
+        // 💬 CHAT LOGIC
+        // =========================================================
+        function toggleChat() { document.getElementById('chat-panel').classList.toggle('open'); scrollToBottom(); }
+        function handleChatEnter(e) { if (e.key === 'Enter') sendChatMessage(); }
+        function sendChatMessage() {
+            if (!chatDb) return;
+            const input = document.getElementById('chat-input'); const text = input.value.trim();
+            if (text === "") return;
+            chatDb.push({ sender: myUserName, text: text, timestamp: Date.now() }); input.value = "";
+        }
+        function deleteMessage(msgId) { if (confirm("Delete this message?")) chatDb.child(msgId).remove(); }
+        function editMessage(msgId, oldText) { const newText = prompt("Edit your message:", oldText); if (newText && newText.trim() !== "" && newText !== oldText) { chatDb.child(msgId).update({ text: newText.trim(), edited: true }); } }
+        function scrollToBottom() { const msgArea = document.getElementById('chat-messages'); msgArea.scrollTop = msgArea.scrollHeight; }
+    </script>
+</body>
+</html>
